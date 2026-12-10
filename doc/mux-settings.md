@@ -1,6 +1,6 @@
 # MUX Settings: Selecting a Design
 
-The eight small projects share 11 output pins through an on-chip multiplexer (MUX).
+Nine designs share 11 output pins through an on-chip multiplexer (MUX) with eight select codes; TinyToneGen and Digital Filter share one code.
 This page lists which select code shows which design, and where its inputs and outputs are.
 
 Source of truth: [`src/chip_core.sv`](../src/chip_core.sv) and [`macros/multiplexer/verilog/src/multiplexer.v`](../macros/multiplexer/verilog/src/multiplexer.v) (taped-out RTL).
@@ -31,10 +31,19 @@ Pad and motherboard (MB) pin numbers follow [`pinout.md`](pinout.md) and [`pinou
 
 ## 2. How to Activate a Design
 
-1. Apply the clock on `clk_pad` (MB 16).
-2. Drive MB 56 / 55 / 54 to the code from the table above. **Do not leave them floating**: the input pads have no on-chip pull-up or pull-down.
+1. Apply the clock on `clk_pad` (MB 16). The chip was timed for 40 MHz. Some designs assume a specific frequency (see the table below).
+2. Drive MB 56 / 55 / 54 to the code from the table above.
 3. Reset: pull `rst_n_pad` (MB 35) low, then high. The reset is active low and shared by all designs. Reset again after every change of the select code (see notes).
-4. Drive the design's inputs (Section 4) and read its outputs (Section 3).
+4. Drive the design's inputs (Section 4) and read its outputs (Section 3). TinyToneGen only runs while `ena` (`in(11)`, MB 40) is high, because `ena` gates its internal clock.
+
+**Do not leave any input floating.** No input pad has an on-chip pull-up or pull-down, including `clk_pad` and `rst_n_pad`. Because every design runs all the time, tie the unused inputs to a defined level as well, not only the select pins.
+
+| Design                   | Clock assumed in its source            |
+| ------------------------ | -------------------------------------- |
+| TinyBF                   | 25 MHz (UART at 115200 baud)           |
+| VGA Clock                | 25 MHz                                 |
+| Traffic Light Controller | 1 MHz                                  |
+| All other muxed designs  | not stated in the source               |
 
 **Notes**
 
@@ -42,7 +51,7 @@ Pad and motherboard (MB) pin numbers follow [`pinout.md`](pinout.md) and [`pinou
 - The MUX is purely combinational. A new select code takes effect at once; the `clk` port of the MUX macro is not used.
 - Output bits that the selected design does not use are driven to `0`.
 - Code `100` shows two designs at once: TinyToneGen on `mux_out[8]`, Digital Filter on `mux_out[7:0]`. They also share inputs `in(2)`–`in(11)`, so driving one design also drives the other.
-- `pinout.md` and `pinout-mainboard.pdf` mark MB 60 (`mux_out[3]`) as "(VDD)" without explanation. Check that pin on your board before relying on `mux_out[3]`.
+- MB 60 (`mux_out[3]`) is a repurposed `VDD_CORE` pad (see the footnote in [`pinout.md`](pinout.md)). Route it as a signal and never tie it to VDD. The mezzanine board puts 1 uF (`C104`) to GND on this pin, so `mux_out[3]` only suits slow signals unless `C104` is removed. Fast signals on this bit, such as Tetris `Data_o[3]`, will not come through.
 
 ## 3. Output Map (`mux_out`)
 
@@ -86,6 +95,8 @@ These designs have their own output pins and do not depend on the select code. C
 | Design                      | Outputs                                                                                   | Inputs                       |
 | --------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------- |
 | TinyTone (sanity bring-up)  | `sound_out`: `bidir(7)`, MB 70                                                            | none                         |
-| Decimation Filter           | `frame_sync_o`: `bidir(26)`, MB 33; `dec_data_o`: `bidir(27)`, MB 34                      | `data_i`: `in(5)`, MB 31     |
+| Decimation Filter           | `frame_sync`: `bidir(26)`, MB 33; `data_o`: `bidir(27)`, MB 34                            | `data_i`: `in(5)`, MB 31     |
 | Octowave                    | `uart_tx`: `bidir(28)`, MB 41; `channel_o[0]`–`channel_o[7]`: `bidir(29)`–`bidir(36)`, MB 42–45, 48–51 | `uart_rx`: `in(6)`, MB 32    |
 | TinyWhisper RISC-V          | `bidir(8)`–`bidir(25)`; `bidir(17)` is the bidirectional I²C `sda`. Details in `pinout.md` | `in(0)`–`in(6)`              |
+
+TinyWhisper `gpio_out[2]` (`bidir(24)`, MB 25) is the other repurposed `VDD_CORE` pad, with 1 uF (`C103`) to GND, so it only suits slow signals.
